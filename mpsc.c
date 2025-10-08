@@ -1,5 +1,9 @@
 #include "common.h"
 
+struct mpsc_node {
+	atomic_size_t next;
+};
+
 struct mpsc_q {
 	atomic_size_t head;
 	atomic_size_t tail;
@@ -34,34 +38,26 @@ void mpsc_q_destroy(struct mpsc_q *q)
 	}
 }
 
-bool mpsc_q_enqueue(struct mpsc_q *q, void *data)
+bool mpsc_q_enqueue(struct mpsc_q *q, struct mpsc_node *in)
 {
-	size_t next =
-		atomic_fetch_add_explicit(&q->head, 1, memory_order_relaxed);
+	struct mpsc_node *old = atomic_exchange_explicit(&q->tail, in, memory_order_relaxed); //?
+	atomic_size_t *addr = old ? &old->next : &q->head;
 
-	while (next >= atomic_read(&q->tail, acquire)) {
-		sched_yield();
-	}
+	atomic_write(addr, in, relaxed);
 
-	size_t index = next % q->size;
-	q->buffer[index] = data;
-
-	//release?
 	return true;
 }
 
-static inline bool mpsc_q_empty(struct mpsc_q *q)
+bool mpsc_q_dequeue(struct mpsc_q *q, struct mpsc_node **out)
 {
-	return atomic_read(&q->head, relaxed) == atomic_read(&q->tail, relaxed);
-}
+	struct list_head *old = atomic_read(&q->head, relaxed);
 
-bool mpsc_q_dequeue(struct mpsc_q *q, void **data)
-{
-	if (mpsc_q_empty(q))
+	if (!head) // empty
 		return false;
-	size_t next = atomic_read(&q->tail, relaxed);
-	size_t index = next * q->size;
-	*data = q->buffer[index];
-	atomic_write(&q->tail, next + 1, release);
+
+	*out = old;
+
+	atomic_write(&q->head, old->next, relaxed);
+	atomic_compare_exchange_strong_explicit(&q->tail, old, NULL, memory_order_relaxed);
 	return true;
 }
