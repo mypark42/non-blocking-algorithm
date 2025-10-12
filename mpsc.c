@@ -12,6 +12,16 @@ struct mpsc_q {
 	_Atomic(struct mpsc_node *) tail;
 };
 
+static inline size_t outq_index(struct mpsc_q *q)
+{
+	return (q->head == &q->inner_q[1]); // 0 or 1
+}
+
+static inline size_t inq_index(struct mpsc_q *q)
+{
+	return !outq_index(q);
+}
+
 bool mpsc_q_enqueue(struct mpsc_q *q, struct mpsc_node *in)
 {
 	if (!q || !in)
@@ -25,22 +35,13 @@ bool mpsc_q_enqueue(struct mpsc_q *q, struct mpsc_node *in)
 	return true;
 }
 
-static inline size_t outq_index(struct mpsc_q *q)
-{
-	return (q->head == &q->inner_q[1]); // 0 or 1
-}
-
-static inline size_t inq_index(struct mpsc_q *q)
-{
-	return !outq_index(q);
-}
-
 static inline bool mpsc_q_empty(struct mpsc_q *q)
 {
 	atomic_acquire_fence(&q->tail);
 	return q->inner_q[0].next == NULL && q->inner_q[1].next == NULL;
 }
 
+// TODO: fix
 static void mpsc_q_swap(struct mpsc_q *q)
 {
 	struct mpsc_node *inq = &q->inner_q[inq_index(q)];
